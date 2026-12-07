@@ -6,6 +6,38 @@ import { EmpresaContext } from '../context/EmpresaContext';
 import { API_URL } from '../config/api';
 import '../styles_components/Devolucion.css'; 
 
+const OPCIONES_RESOLUCION = [
+  {
+    value: 'reembolso_dinero',
+    label: 'Devolución de dinero (Reembolso)',
+    montoLabel: 'Monto a reembolsar ($):',
+    ticketTotalLabel: 'REEMBOLSO TOTAL',
+    badge: 'Reembolso',
+    tone: 'reembolso',
+  },
+  {
+    value: 'cambio_producto',
+    label: 'Cambio por otro producto (valor similar)',
+    montoLabel: 'Valor del producto ($):',
+    ticketTotalLabel: 'VALOR DEL CAMBIO',
+    badge: 'Cambio',
+    tone: 'cambio',
+  },
+  {
+    value: 'bono_credito',
+    label: 'Bono / Saldo a favor por el valor del producto',
+    montoLabel: 'Valor del bono ($):',
+    ticketTotalLabel: 'BONO / SALDO A FAVOR',
+    badge: 'Bono / Saldo',
+    tone: 'bono',
+  },
+];
+
+const obtenerInfoResolucion = (valor) => {
+  const limpio = String(valor || 'reembolso_dinero').trim().toLowerCase();
+  return OPCIONES_RESOLUCION.find((op) => op.value === limpio) || OPCIONES_RESOLUCION[0];
+};
+
 const Devolucion = () => {
   const { usuario } = useContext(AuthContext) || {};
   const { nombreEmpresa } = useContext(EmpresaContext) || {};
@@ -16,7 +48,8 @@ const Devolucion = () => {
     cantidad: 1,
     motivo: '',
     monto_reembolso: '',
-    dar_de_baja: 'no' 
+    dar_de_baja: 'no',
+    tipo_resolucion: 'reembolso_dinero',
   });
 
   const [productosVenta, setProductosVenta] = useState([]);
@@ -24,6 +57,8 @@ const Devolucion = () => {
   const [maxCantidad, setMaxCantidad] = useState(1); 
   const [ticketDevolucion, setTicketDevolucion] = useState(null);
   const [ultimasDevoluciones, setUltimasDevoluciones] = useState([]);
+
+  const resolucionActual = obtenerInfoResolucion(formData.tipo_resolucion);
 
   const cargarUltimasDevoluciones = useCallback(async () => {
     try {
@@ -111,7 +146,8 @@ const Devolucion = () => {
     const payload = {
       ...formData,
       id_usuario: usuario?.id || 1,
-      dar_de_baja: formData.dar_de_baja === 'si'
+      dar_de_baja: formData.dar_de_baja === 'si',
+      tipo_resolucion: formData.tipo_resolucion || 'reembolso_dinero',
     };
 
     try {
@@ -134,7 +170,15 @@ const Devolucion = () => {
           setTicketDevolucion(data.ticket);
         }
 
-        setFormData({ id_venta: '', id_producto: '', cantidad: 1, motivo: '', monto_reembolso: '', dar_de_baja: 'no' });
+        setFormData({
+          id_venta: '',
+          id_producto: '',
+          cantidad: 1,
+          motivo: '',
+          monto_reembolso: '',
+          dar_de_baja: 'no',
+          tipo_resolucion: 'reembolso_dinero',
+        });
         setProductosVenta([]);
         setPrecioProducto(0);
         setMaxCantidad(1);
@@ -159,7 +203,7 @@ const Devolucion = () => {
           </div>
 
           <div className="bizly-dev-grid">
-            {/* COLUMNA IZQUIERDA (1.25fr): FORMULARIO DE DEVOLUCIÓN INTACTO */}
+            {/* COLUMNA IZQUIERDA (1.25fr): FORMULARIO DE DEVOLUCIÓN */}
             <div className="devolucion-card">
               <form onSubmit={handleSubmit} className="devolucion-form">
                 <div className="form-row">
@@ -172,7 +216,7 @@ const Devolucion = () => {
                       value={formData.id_venta} 
                       onChange={handleChange} 
                       onBlur={buscarDetalleVenta}
-                      placeholder="Ej: FAC-000008"
+                      placeholder="Ej: FAC-000001"
                       required 
                     />
                   </div>
@@ -213,7 +257,7 @@ const Devolucion = () => {
                   </div>
 
                   <div className="form-group">
-                    <label>Monto a reembolsar ($): <span>*</span></label>
+                    <label>{resolucionActual.montoLabel} <span>*</span></label>
                     <input 
                       type="number" 
                       step="0.01" 
@@ -223,6 +267,23 @@ const Devolucion = () => {
                       readOnly 
                     />
                   </div>
+                </div>
+
+                <div className="form-group">
+                  <label>Tipo de resolución / Acuerdo con el cliente: <span>*</span></label>
+                  <select
+                    name="tipo_resolucion"
+                    className="bizly-input"
+                    value={formData.tipo_resolucion}
+                    onChange={handleChange}
+                    required
+                  >
+                    {OPCIONES_RESOLUCION.map((op) => (
+                      <option key={op.value} value={op.value}>
+                        {op.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="form-group">
@@ -295,21 +356,32 @@ const Devolucion = () => {
                   </div>
                 ) : (
                   <ul className="bizly-dev-recent-list">
-                    {ultimasDevoluciones.map((dev) => (
-                      <li key={dev.id} className="bizly-dev-recent-item">
-                        <div className="bizly-dev-recent-info">
-                          <span className="bizly-dev-recent-name" title={dev.producto}>
-                            {dev.producto}
+                    {ultimasDevoluciones.map((dev) => {
+                      const infoRes = obtenerInfoResolucion(dev.tipo_resolucion);
+                      return (
+                        <li key={dev.id} className="bizly-dev-recent-item">
+                          <div className="bizly-dev-recent-info">
+                            <div className="bizly-dev-recent-top">
+                              <span className="bizly-dev-recent-name" title={dev.producto}>
+                                {dev.producto}
+                              </span>
+                              <span
+                                className={`bizly-dev-res-badge is-${infoRes.tone}`}
+                                title={infoRes.label}
+                              >
+                                {infoRes.badge}
+                              </span>
+                            </div>
+                            <span className="bizly-dev-recent-meta">
+                              {dev.fecha ? new Date(dev.fecha).toLocaleDateString('es-CO') : 'Reciente'} · {dev.cantidad} uds.
+                            </span>
+                          </div>
+                          <span className="bizly-dev-recent-amount">
+                            -$ {Number(dev.valor || 0).toLocaleString('es-CO')}
                           </span>
-                          <span className="bizly-dev-recent-meta">
-                            {dev.fecha ? new Date(dev.fecha).toLocaleDateString('es-CO') : 'Reciente'} · {dev.cantidad} uds.
-                          </span>
-                        </div>
-                        <span className="bizly-dev-recent-amount">
-                          -$ {Number(dev.valor || 0).toLocaleString('es-CO')}
-                        </span>
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>
@@ -318,15 +390,20 @@ const Devolucion = () => {
         </div>
 
         {/* MODAL DE LA FACTURA DE DEVOLUCIÓN COMPLETA */}
-        {ticketDevolucion && (
+        {ticketDevolucion && (() => {
+          const infoTicketRes = obtenerInfoResolucion(
+            ticketDevolucion.tipo_resolucion || ticketDevolucion.item_devuelto?.tipo_resolucion
+          );
+          return (
           <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
             <div className="ticket-impresion" style={{ backgroundColor: '#fff', padding: '30px', borderRadius: '8px', width: '380px', color: '#000', fontFamily: 'monospace' }}>
               
               <div style={{ textAlign: 'center', borderBottom: '1px dashed #ccc', paddingBottom: '15px', marginBottom: '15px' }}>
-                <h2>{nombreEmpresa || 'PlugStore'}</h2>
+                <h2>{nombreEmpresa || 'Bizly'}</h2>
                 <p style={{ margin: '5px 0' }}>NIT: 900.123.456-7</p>
                 <p style={{ margin: '5px 0' }}><strong>FACTURA DE DEVOLUCIÓN No. {ticketDevolucion.num_comprobante}</strong></p>
                 <p style={{ margin: '5px 0' }}>Fac. Afectada: {ticketDevolucion.num_factura_origen}</p>
+                <p style={{ margin: '5px 0' }}>Resolución: {infoTicketRes.badge}</p>
                 <p style={{ margin: '5px 0' }}>Fecha: {ticketDevolucion.fecha}</p>
                 <p style={{ margin: '5px 0' }}>Cajero: {usuario?.nombre || 'Admin'}</p>
               </div>
@@ -385,7 +462,7 @@ const Devolucion = () => {
               )}
 
               <div style={{ textAlign: 'right', fontSize: '1.1em', fontWeight: 'bold', marginBottom: '20px' }}>
-                <p style={{ color: '#ef4444' }}>REEMBOLSO TOTAL: $ {Number(ticketDevolucion.item_devuelto.reembolso).toLocaleString()}</p>
+                <p style={{ color: '#ef4444' }}>{infoTicketRes.ticketTotalLabel}: $ {Number(ticketDevolucion.item_devuelto.reembolso).toLocaleString()}</p>
               </div>
 
               <div className="no-print" style={{ display: 'flex', gap: '10px' }}>
@@ -394,7 +471,8 @@ const Devolucion = () => {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
       </main>
     </div>

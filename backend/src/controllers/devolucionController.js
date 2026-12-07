@@ -3,6 +3,17 @@ const { db } = require('../db');
 const { devoluciones, ventas, clientes, productos, usuarios, detalleVentas, movimientosInventario } = require('../db/schema');
 const { eq, and, or, desc, sql } = require('drizzle-orm');
 
+const TIPOS_RESOLUCION_VALIDOS = new Set([
+  'reembolso_dinero',
+  'cambio_producto',
+  'bono_credito',
+]);
+
+const normalizarTipoResolucion = (valor) => {
+  const limpio = String(valor || 'reembolso_dinero').trim().toLowerCase();
+  return TIPOS_RESOLUCION_VALIDOS.has(limpio) ? limpio : 'reembolso_dinero';
+};
+
 // Obtener todas las devoluciones registradas
 exports.obtenerDevoluciones = async (req, res) => {
   try {
@@ -14,6 +25,7 @@ exports.obtenerDevoluciones = async (req, res) => {
         id_usuario: devoluciones.idUsuario,
         cantidad: devoluciones.cantidad,
         motivo: devoluciones.motivo,
+        tipo_resolucion: devoluciones.tipoResolucion,
         estado: devoluciones.estado,
         monto_reembolsado: devoluciones.montoReembolsado,
         created_at: devoluciones.createdAt,
@@ -79,6 +91,7 @@ exports.obtenerInformeDevoluciones = async (req, res) => {
         tipo_item: productos.tipoItem,
         cantidad: devoluciones.cantidad,
         motivo: devoluciones.motivo,
+        tipo_resolucion: devoluciones.tipoResolucion,
         estado: devoluciones.estado,
         monto_reembolsado: devoluciones.montoReembolsado,
         usuario_nombre: usuarios.nombre,
@@ -131,13 +144,14 @@ exports.obtenerInformeDevoluciones = async (req, res) => {
         id: row.id,
         fecha: row.fecha,
         id_venta: row.id_venta,
-        numero_factura: row.numero_factura || `FAC-${String(row.id_venta || 0).padStart(5, '0')}`,
+        numero_factura: row.numero_factura || `FAC-${String(row.id_venta || 0).padStart(6, '0')}`,
         cliente: nombreCliente,
         id_producto: row.id_producto,
         producto: nombreProd,
         tipo_item: row.tipo_item || 'producto',
         cantidad,
         motivo: row.motivo || 'Sin motivo',
+        tipo_resolucion: normalizarTipoResolucion(row.tipo_resolucion),
         estado: row.estado || 'aprobada',
         valor,
         responsable,
@@ -181,14 +195,34 @@ exports.obtenerInformeDevoluciones = async (req, res) => {
 // Procesar una nueva devolución (Transacción en Drizzle)
 exports.crearDevolucion = async (req, res) => {
   try {
-    const { id_venta, id_producto, id_usuario, cantidad, motivo, monto_reembolso, dar_de_baja } = req.body;
+    const {
+      id_venta,
+      id_producto,
+      id_usuario,
+      cantidad,
+      motivo,
+      monto_reembolso,
+      dar_de_baja,
+      tipo_resolucion,
+    } = req.body;
     const usuarioResponsable = req.usuario?.id || id_usuario || 1;
+
+    if (tipo_resolucion !== undefined && tipo_resolucion !== null && String(tipo_resolucion).trim() !== '') {
+      const resolucionLimpia = String(tipo_resolucion).trim().toLowerCase();
+      if (!TIPOS_RESOLUCION_VALIDOS.has(resolucionLimpia)) {
+        return res.status(400).json({
+          error: 'Tipo de resolución inválido. Opciones válidas: reembolso_dinero, cambio_producto, bono_credito.',
+        });
+      }
+    }
+    const tipoResolucionFinal = normalizarTipoResolucion(tipo_resolucion);
 
     const resultado = await db.transaction(async (tx) => {
       // 1. Buscamos el ID real de la venta
-      const condiciones = [eq(ventas.numeroFactura, String(id_venta))];
-      if (/^\d+$/.test(String(id_venta))) {
-        condiciones.push(eq(ventas.id, Number(id_venta)));
+      const ventaRaw = String(id_venta || '').trim();
+      const condiciones = [eq(ventas.numeroFactura, ventaRaw)];
+      if (/^\d+$/.test(ventaRaw)) {
+        condiciones.push(eq(ventas.id, Number(ventaRaw)));
       }
 
       const ventaList = await tx
@@ -242,6 +276,7 @@ exports.crearDevolucion = async (req, res) => {
         cantidad: Number(cantidad),
         montoReembolsado: String(monto_reembolso || 0),
         motivo,
+        tipoResolucion: tipoResolucionFinal,
         estado: 'aprobada',
       });
       const idDevolucion = devolucionResult.insertId;
@@ -321,6 +356,7 @@ exports.crearDevolucion = async (req, res) => {
         nombreProducto,
         cantidad,
         monto_reembolso,
+        tipoResolucion: tipoResolucionFinal,
         productosRestantes,
       };
     });
@@ -332,10 +368,12 @@ exports.crearDevolucion = async (req, res) => {
         num_factura_origen: resultado.numeroFacturaVenta,
         fecha: new Date().toLocaleString(),
         cliente: resultado.cliente,
+        tipo_resolucion: resultado.tipoResolucion,
         item_devuelto: {
           nombre: resultado.nombreProducto,
           cantidad: resultado.cantidad,
           reembolso: resultado.monto_reembolso,
+          tipo_resolucion: resultado.tipoResolucion,
         },
         items_restantes: resultado.productosRestantes,
       },

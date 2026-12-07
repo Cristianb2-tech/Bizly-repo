@@ -1,7 +1,38 @@
 // src/controllers/ventasController.js
 const { db } = require('../db');
-const { ventas, detalleVentas, productos, devoluciones, abonosCredito } = require('../db/schema');
+const { ventas, detalleVentas, productos, devoluciones, abonosCredito, usuarios } = require('../db/schema');
 const { eq, and, or, desc, sql } = require('drizzle-orm');
+
+// Genera consecutivo limpio FAC-000001 por empresa ignorando consecutivos legacy tipo timestamp (8+ dígitos)
+async function generarNumeroFacturaConsecutivo(tx, tenantId, idVendedor) {
+  let facturasExistentes = [];
+
+  if (tenantId) {
+    facturasExistentes = await tx
+      .select({ numeroFactura: ventas.numeroFactura })
+      .from(ventas)
+      .innerJoin(usuarios, eq(ventas.idVendedor, usuarios.id))
+      .where(eq(usuarios.idEmpresa, tenantId));
+  } else if (idVendedor) {
+    facturasExistentes = await tx
+      .select({ numeroFactura: ventas.numeroFactura })
+      .from(ventas)
+      .where(eq(ventas.idVendedor, Number(idVendedor)));
+  }
+
+  let maxConsecutivo = 0;
+  for (const row of facturasExistentes) {
+    const match = String(row.numeroFactura || '').trim().match(/^FAC-(\d{1,6})$/i);
+    if (match) {
+      const num = Number(match[1]);
+      if (num > maxConsecutivo) {
+        maxConsecutivo = num;
+      }
+    }
+  }
+
+  return `FAC-${String(maxConsecutivo + 1).padStart(6, '0')}`;
+}
 
 // --- 1. FUNCIÓN PARA CREAR VENTAS (Transacción Atómica en Drizzle + Soporte Crédito/Fiado) ---
 exports.crearVenta = async (req, res) => {
@@ -45,12 +76,13 @@ exports.crearVenta = async (req, res) => {
     const montoPagadoFinal = esVentaCredito ? Math.min(abonoNum, totalNum) : totalNum;
     const saldoPendienteFinal = esVentaCredito ? Math.max(totalNum - montoPagadoFinal, 0) : 0;
 
-    const numero_factura = `FAC-${Date.now().toString().slice(-8)}`;
     const tenantId = req.usuario?.id_empresa
       ? Number(req.usuario.id_empresa)
-      : Number(req.usuario?.id || id_usuario) || null;
+      : null;
 
     const resultado = await db.transaction(async (tx) => {
+      const numero_factura = await generarNumeroFacturaConsecutivo(tx, tenantId, id_usuario);
+
       let metodoValido = 'efectivo';
       if (esVentaCredito) {
         metodoValido = 'credito';
@@ -77,7 +109,7 @@ exports.crearVenta = async (req, res) => {
 
       if (esVentaCredito && montoPagadoFinal > 0 && id_cliente) {
         await tx.insert(abonosCredito).values({
-          idEmpresa: tenantId,
+          idEmpresa: tenantId || Number(req.usuario?.id || id_usuario) || null,
           idVenta: id_venta,
           idCliente: Number(id_cliente),
           monto: montoPagadoFinal.toFixed(2),

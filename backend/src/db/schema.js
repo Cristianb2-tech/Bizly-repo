@@ -252,6 +252,7 @@ const devoluciones = mysqlTable('devoluciones', {
   idUsuario: int('id_usuario').notNull().references(() => usuarios.id),
   cantidad: int('cantidad').notNull(),
   motivo: varchar('motivo', { length: 255 }).notNull(),
+  tipoResolucion: varchar('tipo_resolucion', { length: 30 }).notNull().default('reembolso_dinero'),
   estado: mysqlEnum('estado', ['pendiente', 'aprobada', 'rechazada']).default('aprobada'),
   montoReembolsado: decimal('monto_reembolsado', { precision: 12, scale: 2 }).default('0.00'),
   createdAt: datetime('created_at', { mode: 'string' }).default(sql`CURRENT_TIMESTAMP`),

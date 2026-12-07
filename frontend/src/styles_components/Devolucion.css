@@ -272,7 +272,15 @@
 .bizly-dev-recent-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bizly-dev-recent-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -283,6 +291,36 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.bizly-dev-res-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.bizly-dev-res-badge.is-reembolso {
+  background-color: var(--bizly-danger-soft);
+  color: var(--bizly-danger);
+  border: 1px solid var(--bizly-danger-border);
+}
+
+.bizly-dev-res-badge.is-cambio {
+  background-color: var(--bizly-link-blue-soft);
+  color: var(--bizly-link-blue);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+}
+
+.bizly-dev-res-badge.is-bono {
+  background-color: var(--bizly-success-soft);
+  color: var(--bizly-success);
+  border: 1px solid var(--accent-color-border);
 }
 
 .bizly-dev-recent-meta {

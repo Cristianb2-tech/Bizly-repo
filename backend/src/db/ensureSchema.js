@@ -78,6 +78,13 @@ async function ensureSchema() {
     await asegurarColumna(conn, dbName, 'ventas', 'es_credito', 'TINYINT NOT NULL DEFAULT 0');
     await asegurarColumna(conn, dbName, 'ventas', 'monto_pagado', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00');
     await asegurarColumna(conn, dbName, 'ventas', 'saldo_pendiente', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00');
+    await asegurarColumna(
+      conn,
+      dbName,
+      'devoluciones',
+      'tipo_resolucion',
+      "VARCHAR(30) NOT NULL DEFAULT 'reembolso_dinero'"
+    );
 
     // 2B. Asegurar roles base (1 = Administrador, 2 = Vendedor) de forma idempotente
     const existeRoles = await tablaExiste(conn, dbName, 'roles');
