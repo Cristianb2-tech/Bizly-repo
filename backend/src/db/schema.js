@@ -193,6 +193,8 @@ const ventas = mysqlTable('ventas', {
   esCredito: tinyint('es_credito').notNull().default(0),
   montoPagado: decimal('monto_pagado', { precision: 12, scale: 2 }).notNull().default('0.00'),
   saldoPendiente: decimal('saldo_pendiente', { precision: 12, scale: 2 }).notNull().default('0.00'),
+  idDevolucionAplicada: int('id_devolucion_aplicada'),
+  montoBonoAplicado: decimal('monto_bono_aplicado', { precision: 12, scale: 2 }).notNull().default('0.00'),
   observaciones: text('observaciones'),
   anuladaPor: int('anulada_por').references(() => usuarios.id),
   motivoAnulacion: varchar('motivo_anulacion', { length: 255 }),
@@ -255,6 +257,9 @@ const devoluciones = mysqlTable('devoluciones', {
   tipoResolucion: varchar('tipo_resolucion', { length: 30 }).notNull().default('reembolso_dinero'),
   estado: mysqlEnum('estado', ['pendiente', 'aprobada', 'rechazada']).default('aprobada'),
   montoReembolsado: decimal('monto_reembolsado', { precision: 12, scale: 2 }).default('0.00'),
+  redimido: tinyint('redimido').notNull().default(0),
+  idVentaRedencion: int('id_venta_redencion'),
+  fechaRedencion: datetime('fecha_redencion', { mode: 'string' }),
   createdAt: datetime('created_at', { mode: 'string' }).default(sql`CURRENT_TIMESTAMP`),
   updatedAt: datetime('updated_at', { mode: 'string' }),
 });

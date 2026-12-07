@@ -409,6 +409,195 @@
   color: var(--bizly-warning-text);
 }
 
+.bizly-pos-voucher-block {
+  margin-bottom: 14px;
+}
+
+.bizly-pos-voucher-toggle {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.bizly-pos-voucher-toggle:hover {
+  border-color: var(--accent-color);
+  color: var(--text-primary);
+}
+
+.bizly-pos-voucher-box {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 11px 12px;
+}
+
+.bizly-pos-voucher-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.bizly-pos-voucher-head .bizly-pos-label {
+  margin-bottom: 0;
+}
+
+.bizly-pos-voucher-close {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.bizly-pos-voucher-close:hover {
+  color: var(--text-primary);
+  background-color: var(--border-color);
+}
+
+.bizly-pos-voucher-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.bizly-pos-voucher-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background-color: var(--input-bg);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+}
+
+.bizly-pos-voucher-input:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.bizly-pos-voucher-apply-btn {
+  padding: 8px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-color-border);
+  background-color: var(--accent-color-soft);
+  color: var(--accent-color);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.15s ease;
+}
+
+.bizly-pos-voucher-apply-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.bizly-pos-voucher-apply-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.bizly-pos-voucher-error {
+  margin-top: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--bizly-danger);
+}
+
+.bizly-pos-voucher-applied {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background-color: var(--bizly-success-soft);
+  border: 1px solid var(--accent-color-border);
+  color: var(--bizly-success);
+}
+
+.bizly-pos-voucher-applied-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.82rem;
+}
+
+.bizly-pos-voucher-applied-title {
+  font-weight: 700;
+}
+
+.bizly-pos-voucher-applied-sub {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bizly-pos-voucher-remove {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-color-border);
+  background: transparent;
+  color: var(--bizly-success);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bizly-pos-voucher-remove:hover {
+  background-color: var(--bizly-danger-soft);
+  border-color: var(--bizly-danger-border);
+  color: var(--bizly-danger);
+}
+
+.bizly-pos-summary-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--border-color);
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.bizly-pos-summary-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.bizly-pos-summary-line.is-discount {
+  color: var(--bizly-success);
+  font-weight: 700;
+}
+
 .bizly-pos-error-banner {
   display: flex;
   align-items: flex-start;

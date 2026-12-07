@@ -14,6 +14,101 @@ const normalizarTipoResolucion = (valor) => {
   return TIPOS_RESOLUCION_VALIDOS.has(limpio) ? limpio : 'reembolso_dinero';
 };
 
+const TIPOS_RESOLUCION_REDIMIBLES = new Set([
+  'cambio_producto',
+  'bono_credito',
+]);
+
+// Validar si existe un bono o cambio disponible (no redimido) para un número de factura
+exports.validarDevolucionRedimible = async (req, res) => {
+  try {
+    const rawFactura = String(req.params.numeroFactura || req.query.numeroFactura || '').trim();
+    if (!rawFactura) {
+      return res.status(400).json({ error: 'Debes ingresar el número de factura de la devolución.' });
+    }
+
+    const tenantId = req.usuario?.id_empresa ? Number(req.usuario.id_empresa) : null;
+    const soloDigitos = rawFactura.replace(/^FAC-/i, '');
+    const esNumerico = /^\d+$/.test(soloDigitos);
+
+    const matchFactura = [sql`UPPER(${ventas.numeroFactura}) = UPPER(${rawFactura})`];
+    if (esNumerico) {
+      const normalizada6 = `FAC-${soloDigitos.padStart(6, '0')}`;
+      matchFactura.push(sql`UPPER(${ventas.numeroFactura}) = UPPER(${normalizada6})`);
+      matchFactura.push(eq(ventas.id, Number(soloDigitos)));
+    }
+
+    const condiciones = [or(...matchFactura)];
+    if (tenantId) {
+      condiciones.push(eq(usuarios.idEmpresa, tenantId));
+    }
+
+    const rows = await db
+      .select({
+        id: devoluciones.id,
+        id_venta: devoluciones.idVenta,
+        numero_factura: ventas.numeroFactura,
+        tipo_resolucion: devoluciones.tipoResolucion,
+        monto_reembolsado: devoluciones.montoReembolsado,
+        cantidad: devoluciones.cantidad,
+        redimido: devoluciones.redimido,
+        id_venta_redencion: devoluciones.idVentaRedencion,
+        fecha_redencion: devoluciones.fechaRedencion,
+        fecha: devoluciones.createdAt,
+        producto_nombre: productos.nombre,
+        id_producto: devoluciones.idProducto,
+      })
+      .from(devoluciones)
+      .innerJoin(ventas, eq(devoluciones.idVenta, ventas.id))
+      .innerJoin(usuarios, eq(ventas.idVendedor, usuarios.id))
+      .leftJoin(productos, eq(devoluciones.idProducto, productos.id))
+      .where(and(...condiciones))
+      .orderBy(desc(devoluciones.id));
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        error: 'No hay bono/cambio disponible para esa factura.',
+      });
+    }
+
+    const elegibles = rows.filter((r) =>
+      TIPOS_RESOLUCION_REDIMIBLES.has(normalizarTipoResolucion(r.tipo_resolucion))
+    );
+
+    if (elegibles.length === 0) {
+      return res.status(400).json({
+        error: 'La devolución de esta factura fue resuelta con reembolso de dinero y no genera bono ni cambio.',
+      });
+    }
+
+    const disponibles = elegibles.filter((r) => Number(r.redimido || 0) === 0);
+
+    if (disponibles.length === 0) {
+      return res.status(400).json({
+        error: 'Esta devolución ya fue redimida.',
+      });
+    }
+
+    const elegida = disponibles[0];
+    return res.status(200).json({
+      id: elegida.id,
+      id_venta_origen: elegida.id_venta,
+      numero_factura: elegida.numero_factura,
+      tipo_resolucion: normalizarTipoResolucion(elegida.tipo_resolucion),
+      producto: elegida.producto_nombre || `Producto #${elegida.id_producto}`,
+      cantidad: Number(elegida.cantidad || 1),
+      monto: Number(elegida.monto_reembolsado || 0),
+      fecha: elegida.fecha,
+    });
+  } catch (error) {
+    console.error('Error al validar devolución redimible:', error);
+    return res.status(500).json({
+      error: 'Error interno al validar la factura de devolución.',
+      detalle: error.message,
+    });
+  }
+};
+
 // Obtener todas las devoluciones registradas
 exports.obtenerDevoluciones = async (req, res) => {
   try {
@@ -28,6 +123,9 @@ exports.obtenerDevoluciones = async (req, res) => {
         tipo_resolucion: devoluciones.tipoResolucion,
         estado: devoluciones.estado,
         monto_reembolsado: devoluciones.montoReembolsado,
+        redimido: devoluciones.redimido,
+        id_venta_redencion: devoluciones.idVentaRedencion,
+        fecha_redencion: devoluciones.fechaRedencion,
         created_at: devoluciones.createdAt,
         updated_at: devoluciones.updatedAt,
       })
@@ -94,6 +192,9 @@ exports.obtenerInformeDevoluciones = async (req, res) => {
         tipo_resolucion: devoluciones.tipoResolucion,
         estado: devoluciones.estado,
         monto_reembolsado: devoluciones.montoReembolsado,
+        redimido: devoluciones.redimido,
+        id_venta_redencion: devoluciones.idVentaRedencion,
+        fecha_redencion: devoluciones.fechaRedencion,
         usuario_nombre: usuarios.nombre,
         usuario_apellido: usuarios.apellido,
       })
@@ -154,6 +255,9 @@ exports.obtenerInformeDevoluciones = async (req, res) => {
         tipo_resolucion: normalizarTipoResolucion(row.tipo_resolucion),
         estado: row.estado || 'aprobada',
         valor,
+        redimido: Number(row.redimido || 0) === 1,
+        id_venta_redencion: row.id_venta_redencion || null,
+        fecha_redencion: row.fecha_redencion || null,
         responsable,
       };
     });

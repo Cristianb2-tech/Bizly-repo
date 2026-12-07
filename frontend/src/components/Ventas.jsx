@@ -19,6 +19,11 @@ function Ventas() {
   const [metodoPago, setMetodoPago] = useState('Efectivo');
   const [abonoInicial, setAbonoInicial] = useState('');
   const [montoRecibido, setMontoRecibido] = useState('');
+  const [mostrarCampoBono, setMostrarCampoBono] = useState(false);
+  const [facturaBonoInput, setFacturaBonoInput] = useState('');
+  const [bonoAplicado, setBonoAplicado] = useState(null);
+  const [validandoBono, setValidandoBono] = useState(false);
+  const [errorBono, setErrorBono] = useState('');
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
 
@@ -246,25 +251,84 @@ function Ventas() {
     setCarrito(restante);
     if (restante.length === 0) {
       setMontoRecibido('');
+      setBonoAplicado(null);
+      setFacturaBonoInput('');
+      setErrorBono('');
+      setMostrarCampoBono(false);
     }
   };
-  const totalVenta = carrito.reduce((acc, item) => acc + (item.precio_venta * item.cantidad), 0);
 
-  const esCredito = metodoPago === 'credito';
-  const esEfectivo = metodoPago === 'Efectivo';
-  const abonoInicialNum = esCredito ? Math.max(Number(abonoInicial) || 0, 0) : totalVenta;
-  const saldoPendienteProyectado = esCredito ? Math.max(totalVenta - abonoInicialNum, 0) : 0;
+  const subtotalVenta = carrito.reduce((acc, item) => acc + (item.precio_venta * item.cantidad), 0);
+  const descuentoBono = bonoAplicado ? Math.min(Number(bonoAplicado.monto || 0), subtotalVenta) : 0;
+  const totalAPagar = Math.max(0, subtotalVenta - descuentoBono);
+  const esRedencionCero = Boolean(bonoAplicado) && totalAPagar === 0;
+
+  const esCredito = metodoPago === 'credito' && !esRedencionCero;
+  const esEfectivo = metodoPago === 'Efectivo' && !esRedencionCero;
+  const abonoInicialNum = esCredito ? Math.max(Number(abonoInicial) || 0, 0) : totalAPagar;
+  const saldoPendienteProyectado = esCredito ? Math.max(totalAPagar - abonoInicialNum, 0) : 0;
 
   const tieneMontoRecibido = esEfectivo && String(montoRecibido).trim() !== '';
   const montoRecibidoNum = tieneMontoRecibido ? Number(montoRecibido) : null;
   const montoRecibidoValido = tieneMontoRecibido && !Number.isNaN(montoRecibidoNum) && montoRecibidoNum >= 0;
-  const montoInsuficiente = esEfectivo && tieneMontoRecibido && (!montoRecibidoValido || montoRecibidoNum < totalVenta);
-  const vueltasCalculadas = esEfectivo && montoRecibidoValido && montoRecibidoNum >= totalVenta
-    ? montoRecibidoNum - totalVenta
+  const montoInsuficiente = esEfectivo && tieneMontoRecibido && (!montoRecibidoValido || montoRecibidoNum < totalAPagar);
+  const vueltasCalculadas = esEfectivo && montoRecibidoValido && montoRecibidoNum >= totalAPagar
+    ? montoRecibidoNum - totalAPagar
     : 0;
   const faltanteCalculado = esEfectivo && tieneMontoRecibido
-    ? Math.max(totalVenta - (montoRecibidoValido ? montoRecibidoNum : 0), 0)
+    ? Math.max(totalAPagar - (montoRecibidoValido ? montoRecibidoNum : 0), 0)
     : 0;
+
+  const etiquetaBono = bonoAplicado
+    ? bonoAplicado.tipo_resolucion === 'cambio_producto'
+      ? 'Cambio'
+      : 'Bono'
+    : 'Bono';
+
+  const aplicarBonoDevolucion = async () => {
+    const codigo = facturaBonoInput.trim();
+    if (!codigo) {
+      setErrorBono('Ingresa el número de factura de la devolución (ej. FAC-000001).');
+      return;
+    }
+
+    setValidandoBono(true);
+    setErrorBono('');
+    setErrorCobro('');
+
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_URL}/api/devoluciones/validar/${encodeURIComponent(codigo)}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': token ? `Bearer ${token}` : '',
+        },
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (response.ok) {
+        setBonoAplicado(data);
+        setFacturaBonoInput('');
+        setMontoRecibido('');
+        setAbonoInicial('');
+        setErrorBono('');
+      } else {
+        setErrorBono(data.error || 'No hay bono/cambio disponible para esa factura.');
+      }
+    } catch (error) {
+      console.error('Error validando bono de devolución:', error);
+      setErrorBono('No se pudo conectar con el servidor para validar la factura.');
+    } finally {
+      setValidandoBono(false);
+    }
+  };
+
+  const quitarBono = () => {
+    setBonoAplicado(null);
+    setErrorBono('');
+    setMontoRecibido('');
+    setErrorCobro('');
+  };
 
   const procesarVenta = async () => {
     setErrorCobro('');
@@ -278,8 +342,8 @@ function Ventas() {
       return;
     }
 
-    if (esCredito && abonoInicialNum > totalVenta) {
-      setErrorCobro(`El abono inicial no puede superar el total de la venta ($ ${totalVenta.toLocaleString()}).`);
+    if (esCredito && abonoInicialNum > totalAPagar) {
+      setErrorCobro(`El abono inicial no puede superar el total a pagar ($ ${totalAPagar.toLocaleString()}).`);
       return;
     }
 
@@ -291,10 +355,11 @@ function Ventas() {
     const payload = {
       id_cliente: idCliente && !isNaN(Number(idCliente)) ? Number(idCliente) : null,
       id_usuario: usuario?.id || 1,
-      total: totalVenta,
-      metodo_pago: metodoPago,
+      total: totalAPagar,
+      metodo_pago: esRedencionCero ? 'Efectivo' : metodoPago,
       es_credito: esCredito,
-      abono_inicial: esCredito ? abonoInicialNum : totalVenta,
+      abono_inicial: esCredito ? abonoInicialNum : totalAPagar,
+      id_devolucion_aplicada: bonoAplicado ? bonoAplicado.id : null,
       carrito: carrito
     };
 
@@ -336,10 +401,18 @@ function Ventas() {
                 direccion: ''
               },
           items: [...carrito],
-          total: totalVenta,
-          metodo: esCredito ? 'Crédito / Fiado' : metodoPago,
+          subtotal: subtotalVenta,
+          descuentoBono: descuentoBono,
+          bonoFacturaOrigen: bonoAplicado?.numero_factura || null,
+          bonoEtiqueta: bonoAplicado ? etiquetaBono : null,
+          total: totalAPagar,
+          metodo: esRedencionCero
+            ? `${etiquetaBono} / Redención`
+            : esCredito
+              ? 'Crédito / Fiado'
+              : metodoPago,
           esCredito,
-          abonoInicial: esCredito ? abonoInicialNum : totalVenta,
+          abonoInicial: esCredito ? abonoInicialNum : totalAPagar,
           saldoPendiente: esCredito ? saldoPendienteProyectado : 0,
           montoRecibido: esEfectivo && tieneMontoRecibido && montoRecibidoValido ? montoRecibidoNum : null,
           vueltas: esEfectivo && tieneMontoRecibido && montoRecibidoValido ? vueltasCalculadas : null,
@@ -350,6 +423,10 @@ function Ventas() {
         setBuscaCliente('');
         setAbonoInicial('');
         setMontoRecibido('');
+        setBonoAplicado(null);
+        setFacturaBonoInput('');
+        setErrorBono('');
+        setMostrarCampoBono(false);
         setMetodoPago('Efectivo');
         setErrorCobro('');
         obtenerProductos();
@@ -587,24 +664,110 @@ function Ventas() {
 
                 <hr className="bizly-pos-divider" />
 
-                <div style={{ marginBottom: '12px' }}>
-                  <label className="bizly-pos-label">Método de pago</label>
-                  <select
-                    className="filter-select bizly-pos-select"
-                    value={metodoPago}
-                    onChange={(e) => {
-                      setMetodoPago(e.target.value);
-                      setErrorCobro('');
-                      setMontoRecibido('');
-                      if (e.target.value !== 'credito') setAbonoInicial('');
-                    }}
-                  >
-                    <option value="Efectivo">Efectivo</option>
-                    <option value="Tarjeta">Tarjeta Débito/Crédito</option>
-                    <option value="Nequi/Daviplata">Transferencia (Nequi/Daviplata)</option>
-                    <option value="credito">Crédito / Fiado (Cuenta por cobrar)</option>
-                  </select>
+                <div className="bizly-pos-voucher-block">
+                  {bonoAplicado ? (
+                    <div className="bizly-pos-voucher-applied" role="status">
+                      <div className="bizly-pos-voucher-applied-info">
+                        <span className="bizly-pos-voucher-applied-title">
+                          {etiquetaBono} aplicado ({bonoAplicado.numero_factura}): -$ {descuentoBono.toLocaleString()}
+                        </span>
+                        <span className="bizly-pos-voucher-applied-sub" title={bonoAplicado.producto}>
+                          Saldo disponible: $ {Number(bonoAplicado.monto || 0).toLocaleString()} · {bonoAplicado.producto}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="bizly-pos-voucher-remove"
+                        onClick={quitarBono}
+                        title="Quitar bono o cambio"
+                        aria-label="Quitar bono o cambio"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ) : mostrarCampoBono ? (
+                    <div className="bizly-pos-voucher-box">
+                      <div className="bizly-pos-voucher-head">
+                        <label className="bizly-pos-label" htmlFor="bizly-factura-bono">
+                          Redimir bono / Cambio por devolución
+                        </label>
+                        <button
+                          type="button"
+                          className="bizly-pos-voucher-close"
+                          onClick={() => {
+                            setMostrarCampoBono(false);
+                            setErrorBono('');
+                          }}
+                          aria-label="Cerrar"
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div className="bizly-pos-voucher-row">
+                        <input
+                          id="bizly-factura-bono"
+                          type="text"
+                          className="bizly-pos-voucher-input"
+                          placeholder="Ej. FAC-000001"
+                          value={facturaBonoInput}
+                          onChange={(e) => {
+                            setFacturaBonoInput(e.target.value);
+                            if (errorBono) setErrorBono('');
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              aplicarBonoDevolucion();
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="bizly-pos-voucher-apply-btn"
+                          onClick={aplicarBonoDevolucion}
+                          disabled={validandoBono}
+                        >
+                          {validandoBono ? 'Validando...' : 'Aplicar'}
+                        </button>
+                      </div>
+                      {errorBono && (
+                        <div className="bizly-pos-voucher-error" role="alert">
+                          ⚠ {errorBono}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="bizly-pos-voucher-toggle"
+                      onClick={() => setMostrarCampoBono(true)}
+                    >
+                      <span>🎟 Redimir bono / Cambio por devolución</span>
+                      <span>+</span>
+                    </button>
+                  )}
                 </div>
+
+                {!esRedencionCero && (
+                  <div style={{ marginBottom: '12px' }}>
+                    <label className="bizly-pos-label">Método de pago</label>
+                    <select
+                      className="filter-select bizly-pos-select"
+                      value={metodoPago}
+                      onChange={(e) => {
+                        setMetodoPago(e.target.value);
+                        setErrorCobro('');
+                        setMontoRecibido('');
+                        if (e.target.value !== 'credito') setAbonoInicial('');
+                      }}
+                    >
+                      <option value="Efectivo">Efectivo</option>
+                      <option value="Tarjeta">Tarjeta Débito/Crédito</option>
+                      <option value="Nequi/Daviplata">Transferencia (Nequi/Daviplata)</option>
+                      <option value="credito">Crédito / Fiado (Cuenta por cobrar)</option>
+                    </select>
+                  </div>
+                )}
 
                 {esEfectivo && (
                   <div className="bizly-pos-cash-box">
@@ -616,7 +779,7 @@ function Ventas() {
                         type="button"
                         className="bizly-pos-exact-btn"
                         onClick={() => {
-                          setMontoRecibido(String(totalVenta));
+                          setMontoRecibido(String(totalAPagar));
                           setErrorCobro('');
                         }}
                       >
@@ -629,7 +792,7 @@ function Ventas() {
                       min="0"
                       step="100"
                       className={`bizly-pos-cash-input ${montoInsuficiente ? 'is-short' : ''}`}
-                      placeholder={`Ej. ${totalVenta} (vacío = exacto)`}
+                      placeholder={`Ej. ${totalAPagar} (vacío = exacto)`}
                       value={montoRecibido}
                       onChange={(e) => {
                         setMontoRecibido(e.target.value);
@@ -665,7 +828,7 @@ function Ventas() {
                       id="bizly-abono-inicial"
                       type="number"
                       min="0"
-                      max={totalVenta}
+                      max={totalAPagar}
                       step="100"
                       className="bizly-pos-abono-input"
                       placeholder="0"
@@ -678,7 +841,7 @@ function Ventas() {
                     <div className="bizly-pos-credit-summary">
                       <div>
                         <span>Abono hoy:</span>
-                        <strong>$ {Math.min(abonoInicialNum, totalVenta).toLocaleString()}</strong>
+                        <strong>$ {Math.min(abonoInicialNum, totalAPagar).toLocaleString()}</strong>
                       </div>
                       <div className="is-balance">
                         <span>Saldo pendiente:</span>
@@ -695,9 +858,22 @@ function Ventas() {
                   </div>
                 )}
 
+                {bonoAplicado && (
+                  <div className="bizly-pos-summary-breakdown">
+                    <div className="bizly-pos-summary-line">
+                      <span>Subtotal:</span>
+                      <span>$ {subtotalVenta.toLocaleString()}</span>
+                    </div>
+                    <div className="bizly-pos-summary-line is-discount">
+                      <span>Descuento ({etiquetaBono} {bonoAplicado.numero_factura}):</span>
+                      <span>-$ {descuentoBono.toLocaleString()}</span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="bizly-pos-total-row">
-                  <span>TOTAL:</span>
-                  <span className="bizly-pos-total-value">$ {totalVenta.toLocaleString()}</span>
+                  <span>{bonoAplicado ? 'TOTAL A PAGAR:' : 'TOTAL:'}</span>
+                  <span className="bizly-pos-total-value">$ {totalAPagar.toLocaleString()}</span>
                 </div>
 
                 <button
@@ -708,9 +884,11 @@ function Ventas() {
                 >
                   {procesando
                     ? 'Procesando venta...'
-                    : esCredito
-                      ? '📝 Registrar Venta a Crédito'
-                      : '💳 Registrar y Cobrar'}
+                    : esRedencionCero
+                      ? '🎟 Confirmar Cambio / Redención ($ 0)'
+                      : esCredito
+                        ? '📝 Registrar Venta a Crédito'
+                        : '💳 Registrar y Cobrar'}
                 </button>
               </div>
             )}
@@ -757,6 +935,16 @@ function Ventas() {
               </div>
 
               <div style={{ textAlign: 'right', fontSize: '1.05em', fontWeight: 'bold', marginBottom: '20px' }}>
+                {Number(facturaGenerada.descuentoBono || 0) > 0 && (
+                  <>
+                    <p style={{ fontSize: '0.85em', fontWeight: 'normal', margin: '4px 0' }}>
+                      Subtotal: $ {Number(facturaGenerada.subtotal || 0).toLocaleString()}
+                    </p>
+                    <p style={{ fontSize: '0.85em', color: '#15803d', margin: '4px 0' }}>
+                      {facturaGenerada.bonoEtiqueta || 'Bono'} ({facturaGenerada.bonoFacturaOrigen}): -$ {Number(facturaGenerada.descuentoBono).toLocaleString()}
+                    </p>
+                  </>
+                )}
                 <p style={{ margin: '4px 0' }}>TOTAL: $ {facturaGenerada.total.toLocaleString()}</p>
                 <p style={{ fontSize: '0.82em', fontWeight: 'normal', margin: '4px 0' }}>Método: {facturaGenerada.metodo}</p>
                 {facturaGenerada.montoRecibido !== null && facturaGenerada.montoRecibido !== undefined && (

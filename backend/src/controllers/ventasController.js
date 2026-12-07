@@ -34,7 +34,18 @@ async function generarNumeroFacturaConsecutivo(tx, tenantId, idVendedor) {
   return `FAC-${String(maxConsecutivo + 1).padStart(6, '0')}`;
 }
 
-// --- 1. FUNCIÓN PARA CREAR VENTAS (Transacción Atómica en Drizzle + Soporte Crédito/Fiado) ---
+const TIPOS_RESOLUCION_REDIMIBLES = new Set([
+  'cambio_producto',
+  'bono_credito',
+]);
+
+function crearErrorHttp(statusCode, message) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+// --- 1. FUNCIÓN PARA CREAR VENTAS (Transacción Atómica en Drizzle + Crédito/Fiado + Redención de Bonos/Cambios) ---
 exports.crearVenta = async (req, res) => {
   try {
     const {
@@ -45,42 +56,100 @@ exports.crearVenta = async (req, res) => {
       carrito,
       es_credito = false,
       abono_inicial = 0,
+      id_devolucion_aplicada = null,
     } = req.body;
 
-    if (!id_usuario || !total || !carrito || carrito.length === 0) {
+    if (!id_usuario || !carrito || !Array.isArray(carrito) || carrito.length === 0) {
       return res.status(400).json({ error: 'Faltan campos obligatorios o el carrito está vacío' });
     }
 
+    const subtotalCarrito = carrito.reduce(
+      (acc, item) => acc + Number(item.cantidad || 0) * Number(item.precio_venta || 0),
+      0
+    );
+    const subtotalNum = subtotalCarrito > 0 ? subtotalCarrito : Number(total || 0);
+
+    if (Number.isNaN(subtotalNum) || subtotalNum <= 0) {
+      return res.status(400).json({ error: 'El total de los productos del carrito debe ser mayor a 0.' });
+    }
+
     const metodoNormalizado = String(metodo_pago || 'efectivo').toLowerCase();
-    const esVentaCredito =
+    const esVentaCreditoSolicitada =
       Boolean(es_credito) ||
       metodoNormalizado === 'credito' ||
       metodoNormalizado.includes('crédito') ||
       metodoNormalizado.includes('fiado');
 
-    if (esVentaCredito && !id_cliente) {
-      return res.status(400).json({
-        error: 'Para registrar una venta a Crédito / Fiado debes seleccionar un cliente.',
-      });
-    }
-
-    const totalNum = Number(total);
-    const abonoNum = esVentaCredito ? Math.max(Number(abono_inicial) || 0, 0) : totalNum;
-
-    if (esVentaCredito && abonoNum > totalNum) {
-      return res.status(400).json({
-        error: 'El abono inicial no puede ser mayor al total de la venta.',
-      });
-    }
-
-    const montoPagadoFinal = esVentaCredito ? Math.min(abonoNum, totalNum) : totalNum;
-    const saldoPendienteFinal = esVentaCredito ? Math.max(totalNum - montoPagadoFinal, 0) : 0;
-
     const tenantId = req.usuario?.id_empresa
       ? Number(req.usuario.id_empresa)
       : null;
 
+    const idDevolucionSolicitada =
+      id_devolucion_aplicada !== null && id_devolucion_aplicada !== undefined && String(id_devolucion_aplicada).trim() !== ''
+        ? Number(id_devolucion_aplicada)
+        : null;
+
+    if (idDevolucionSolicitada !== null && (!Number.isInteger(idDevolucionSolicitada) || idDevolucionSolicitada <= 0)) {
+      return res.status(400).json({ error: 'El identificador de la devolución aplicada es inválido.' });
+    }
+
     const resultado = await db.transaction(async (tx) => {
+      let idDevolucionValida = null;
+      let montoBonoAplicadoFinal = 0;
+
+      // Revalidación estricta en servidor dentro de la transacción
+      if (idDevolucionSolicitada !== null) {
+        const devRows = await tx
+          .select({
+            id: devoluciones.id,
+            tipo_resolucion: devoluciones.tipoResolucion,
+            monto_reembolsado: devoluciones.montoReembolsado,
+            redimido: devoluciones.redimido,
+            id_empresa: usuarios.idEmpresa,
+          })
+          .from(devoluciones)
+          .innerJoin(ventas, eq(devoluciones.idVenta, ventas.id))
+          .innerJoin(usuarios, eq(ventas.idVendedor, usuarios.id))
+          .where(eq(devoluciones.id, idDevolucionSolicitada));
+
+        if (devRows.length === 0) {
+          throw crearErrorHttp(404, 'La devolución aplicada no existe.');
+        }
+
+        const dev = devRows[0];
+        if (tenantId && Number(dev.id_empresa) !== tenantId) {
+          throw crearErrorHttp(403, 'La devolución seleccionada no pertenece a tu empresa.');
+        }
+
+        const tipoRes = String(dev.tipo_resolucion || '').trim().toLowerCase();
+        if (!TIPOS_RESOLUCION_REDIMIBLES.has(tipoRes)) {
+          throw crearErrorHttp(400, 'Esta devolución fue reembolsada en dinero y no es redimible.');
+        }
+
+        if (Number(dev.redimido || 0) === 1) {
+          throw crearErrorHttp(400, 'Esta devolución ya fue redimida.');
+        }
+
+        const montoDisponible = Math.max(Number(dev.monto_reembolsado || 0), 0);
+        montoBonoAplicadoFinal = Math.min(montoDisponible, subtotalNum);
+        idDevolucionValida = dev.id;
+      }
+
+      const totalFinal = Math.max(0, subtotalNum - montoBonoAplicadoFinal);
+      const esVentaCredito = esVentaCreditoSolicitada && totalFinal > 0;
+
+      if (esVentaCredito && !id_cliente) {
+        throw crearErrorHttp(400, 'Para registrar una venta a Crédito / Fiado debes seleccionar un cliente.');
+      }
+
+      const abonoNum = esVentaCredito ? Math.max(Number(abono_inicial) || 0, 0) : totalFinal;
+      if (esVentaCredito && abonoNum > totalFinal) {
+        throw crearErrorHttp(400, 'El abono inicial no puede ser mayor al total a pagar de la venta.');
+      }
+
+      const montoPagadoFinal = esVentaCredito ? Math.min(abonoNum, totalFinal) : totalFinal;
+      const saldoPendienteFinal = esVentaCredito ? Math.max(totalFinal - montoPagadoFinal, 0) : 0;
+
       const numero_factura = await generarNumeroFacturaConsecutivo(tx, tenantId, id_usuario);
 
       let metodoValido = 'efectivo';
@@ -96,16 +165,34 @@ exports.crearVenta = async (req, res) => {
         numeroFactura: numero_factura,
         idCliente: id_cliente ? Number(id_cliente) : null,
         idVendedor: Number(id_usuario),
-        subtotal: totalNum.toFixed(2),
-        total: totalNum.toFixed(2),
+        subtotal: subtotalNum.toFixed(2),
+        descuento: montoBonoAplicadoFinal.toFixed(2),
+        total: totalFinal.toFixed(2),
         metodoPago: metodoValido,
         esCredito: esVentaCredito ? 1 : 0,
         montoPagado: montoPagadoFinal.toFixed(2),
         saldoPendiente: saldoPendienteFinal.toFixed(2),
+        idDevolucionAplicada: idDevolucionValida,
+        montoBonoAplicado: montoBonoAplicadoFinal.toFixed(2),
         estado: 'completada',
       });
 
       const id_venta = ventaResult.insertId;
+
+      if (idDevolucionValida !== null) {
+        const [updDev] = await tx
+          .update(devoluciones)
+          .set({
+            redimido: 1,
+            idVentaRedencion: id_venta,
+            fechaRedencion: sql`CURRENT_TIMESTAMP`,
+          })
+          .where(and(eq(devoluciones.id, idDevolucionValida), eq(devoluciones.redimido, 0)));
+
+        if (!updDev || updDev.affectedRows === 0) {
+          throw crearErrorHttp(400, 'Esta devolución ya fue redimida.');
+        }
+      }
 
       if (esVentaCredito && montoPagadoFinal > 0 && id_cliente) {
         await tx.insert(abonosCredito).values({
@@ -141,6 +228,10 @@ exports.crearVenta = async (req, res) => {
       return {
         id_venta,
         numero_factura,
+        subtotal: subtotalNum,
+        monto_bono_aplicado: montoBonoAplicadoFinal,
+        id_devolucion_aplicada: idDevolucionValida,
+        total_final: totalFinal,
         es_credito: esVentaCredito ? 1 : 0,
         monto_pagado: montoPagadoFinal,
         saldo_pendiente: saldoPendienteFinal,
@@ -148,11 +239,18 @@ exports.crearVenta = async (req, res) => {
     });
 
     res.status(201).json({
-      mensaje: esVentaCredito ? 'Venta a crédito registrada con éxito' : 'Venta registrada con éxito',
+      mensaje: resultado.id_devolucion_aplicada
+        ? 'Venta y redención registradas con éxito'
+        : resultado.es_credito
+          ? 'Venta a crédito registrada con éxito'
+          : 'Venta registrada con éxito',
       ...resultado,
     });
 
   } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     console.error('Error al registrar la venta:', error);
     res.status(500).json({
       error: 'Error en el servidor al procesar la venta',
@@ -182,6 +280,8 @@ exports.obtenerVentas = async (req, res) => {
         es_credito: ventas.esCredito,
         monto_pagado: ventas.montoPagado,
         saldo_pendiente: ventas.saldoPendiente,
+        id_devolucion_aplicada: ventas.idDevolucionAplicada,
+        monto_bono_aplicado: ventas.montoBonoAplicado,
         observaciones: ventas.observaciones,
         anulada_por: ventas.anuladaPor,
         motivo_anulacion: ventas.motivoAnulacion,
