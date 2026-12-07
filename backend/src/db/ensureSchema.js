@@ -89,6 +89,20 @@ async function ensureSchema() {
       );
     }
 
+    // 2C. Asegurar categorías iniciales (IDs 1..6 esperados por Inventario.jsx) de forma idempotente
+    const existeCategorias = await tablaExiste(conn, dbName, 'categorias');
+    if (existeCategorias) {
+      await conn.query(
+        `INSERT IGNORE INTO \`categorias\` (\`id\`, \`nombre\`, \`descripcion\`, \`activa\`) VALUES
+          (1, 'Abarrotes / General', 'Productos de abarrotes y uso general', 1),
+          (2, 'Lácteos y refrigerados', 'Lácteos, quesos y productos refrigerados', 1),
+          (3, 'Bebidas', 'Bebidas frías, calientes y refrescos', 1),
+          (4, 'Aseo y hogar', 'Productos de limpieza y hogar', 1),
+          (5, 'Cuidado personal', 'Artículos de higiene y cuidado personal', 1),
+          (6, 'Tecnología / Repuestos', 'Equipos tecnológicos, accesorios y repuestos', 1)`
+      );
+    }
+
     // 3. Backfill seguro para usuarios previos con id_empresa IS NULL (ej. admin@gmail.com)
     const existeUsuarios = await tablaExiste(conn, dbName, 'usuarios');
     if (existeUsuarios) {
