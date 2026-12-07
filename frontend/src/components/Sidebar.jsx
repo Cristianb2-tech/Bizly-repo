@@ -104,12 +104,13 @@ const NAV_ITEMS = [
 ];
 
 function Sidebar() {
-  const { nombreEmpresa, logoEmpresa } = useContext(EmpresaContext) || {};
+  const { nombreEmpresa, logoEmpresa, limpiarEmpresa } = useContext(EmpresaContext) || {};
   const { usuario, logout } = useContext(AuthContext) || {};
   const location = useLocation();
   const navigate = useNavigate();
 
   const cerrarSesion = () => {
+    limpiarEmpresa?.();
     logout();
     navigate('/login');
   };

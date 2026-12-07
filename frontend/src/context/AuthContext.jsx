@@ -27,6 +27,10 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     setUsuario(null);
     localStorage.removeItem('bizly_usuario');
+    localStorage.removeItem('token');
+    localStorage.removeItem('tipo_negocio');
+    localStorage.removeItem('nombreEmpresa');
+    localStorage.removeItem('logoEmpresa');
   };
 
   return (

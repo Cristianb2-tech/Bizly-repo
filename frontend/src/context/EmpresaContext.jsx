@@ -1,9 +1,13 @@
 // src/context/EmpresaContext.jsx
-import { createContext, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { AuthContext } from './AuthContext';
 
 export const EmpresaContext = createContext();
 
 export const EmpresaProvider = ({ children }) => {
+  const { usuario } = useContext(AuthContext) || {};
+  const prevUsuarioRef = useRef(usuario);
+
   const [nombreEmpresa, setNombreEmpresa] = useState(() => {
     return localStorage.getItem('nombreEmpresa') || 'Mi Negocio';
   });
@@ -28,6 +32,21 @@ export const EmpresaProvider = ({ children }) => {
     }
   };
 
+  const limpiarEmpresa = () => {
+    setNombreEmpresa('Mi Negocio');
+    setLogoEmpresa('');
+    localStorage.removeItem('nombreEmpresa');
+    localStorage.removeItem('logoEmpresa');
+  };
+
+  useEffect(() => {
+    // Al pasar de sesión activa a cerrada (logout), limpia rastros en memoria y localStorage
+    if (prevUsuarioRef.current && !usuario) {
+      limpiarEmpresa();
+    }
+    prevUsuarioRef.current = usuario;
+  }, [usuario]);
+
   return (
     <EmpresaContext.Provider
       value={{
@@ -35,6 +54,7 @@ export const EmpresaProvider = ({ children }) => {
         actualizarNombreEmpresa,
         logoEmpresa,
         actualizarLogoEmpresa,
+        limpiarEmpresa,
       }}
     >
       {children}

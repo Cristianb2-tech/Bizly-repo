@@ -17,7 +17,7 @@ function Login() {
 
   const navigate = useNavigate();
   const { login } = useContext(AuthContext);
-  const { nombreEmpresa } = useContext(EmpresaContext) || {};
+  const { actualizarNombreEmpresa } = useContext(EmpresaContext) || {};
 
   const iniciarSesion = async (e) => {
     e.preventDefault();
@@ -44,6 +44,10 @@ function Login() {
 
         if (data.usuario && data.usuario.tipo_negocio) {
           localStorage.setItem('tipo_negocio', data.usuario.tipo_negocio);
+        }
+
+        if (data.usuario && data.usuario.empresa_nombre) {
+          actualizarNombreEmpresa?.(data.usuario.empresa_nombre);
         }
 
         login(data.usuario);
@@ -128,7 +132,7 @@ function Login() {
         </div>
 
         <div className="bizly-login-brand-bottom">
-          © {new Date().getFullYear()} Bizly{nombreEmpresa ? ` · ${nombreEmpresa}` : ''}
+          © {new Date().getFullYear()} Bizly · Gestión comercial inteligente
         </div>
       </aside>
 
