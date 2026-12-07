@@ -18,6 +18,7 @@ function Ventas() {
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState('Todas');
   const [metodoPago, setMetodoPago] = useState('Efectivo');
   const [abonoInicial, setAbonoInicial] = useState('');
+  const [montoRecibido, setMontoRecibido] = useState('');
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
 
@@ -240,12 +241,30 @@ function Ventas() {
     }));
   };
 
-  const eliminarItem = (id) => setCarrito(carrito.filter(item => item.id !== id));
+  const eliminarItem = (id) => {
+    const restante = carrito.filter(item => item.id !== id);
+    setCarrito(restante);
+    if (restante.length === 0) {
+      setMontoRecibido('');
+    }
+  };
   const totalVenta = carrito.reduce((acc, item) => acc + (item.precio_venta * item.cantidad), 0);
 
   const esCredito = metodoPago === 'credito';
+  const esEfectivo = metodoPago === 'Efectivo';
   const abonoInicialNum = esCredito ? Math.max(Number(abonoInicial) || 0, 0) : totalVenta;
   const saldoPendienteProyectado = esCredito ? Math.max(totalVenta - abonoInicialNum, 0) : 0;
+
+  const tieneMontoRecibido = esEfectivo && String(montoRecibido).trim() !== '';
+  const montoRecibidoNum = tieneMontoRecibido ? Number(montoRecibido) : null;
+  const montoRecibidoValido = tieneMontoRecibido && !Number.isNaN(montoRecibidoNum) && montoRecibidoNum >= 0;
+  const montoInsuficiente = esEfectivo && tieneMontoRecibido && (!montoRecibidoValido || montoRecibidoNum < totalVenta);
+  const vueltasCalculadas = esEfectivo && montoRecibidoValido && montoRecibidoNum >= totalVenta
+    ? montoRecibidoNum - totalVenta
+    : 0;
+  const faltanteCalculado = esEfectivo && tieneMontoRecibido
+    ? Math.max(totalVenta - (montoRecibidoValido ? montoRecibidoNum : 0), 0)
+    : 0;
 
   const procesarVenta = async () => {
     setErrorCobro('');
@@ -261,6 +280,11 @@ function Ventas() {
 
     if (esCredito && abonoInicialNum > totalVenta) {
       setErrorCobro(`El abono inicial no puede superar el total de la venta ($ ${totalVenta.toLocaleString()}).`);
+      return;
+    }
+
+    if (montoInsuficiente) {
+      setErrorCobro(`El monto recibido es insuficiente. Faltan $ ${faltanteCalculado.toLocaleString()}.`);
       return;
     }
 
@@ -317,12 +341,15 @@ function Ventas() {
           esCredito,
           abonoInicial: esCredito ? abonoInicialNum : totalVenta,
           saldoPendiente: esCredito ? saldoPendienteProyectado : 0,
+          montoRecibido: esEfectivo && tieneMontoRecibido && montoRecibidoValido ? montoRecibidoNum : null,
+          vueltas: esEfectivo && tieneMontoRecibido && montoRecibidoValido ? vueltasCalculadas : null,
         });
 
         setCarrito([]);
         setIdCliente('');
         setBuscaCliente('');
         setAbonoInicial('');
+        setMontoRecibido('');
         setMetodoPago('Efectivo');
         setErrorCobro('');
         obtenerProductos();
@@ -568,6 +595,7 @@ function Ventas() {
                     onChange={(e) => {
                       setMetodoPago(e.target.value);
                       setErrorCobro('');
+                      setMontoRecibido('');
                       if (e.target.value !== 'credito') setAbonoInicial('');
                     }}
                   >
@@ -577,6 +605,52 @@ function Ventas() {
                     <option value="credito">Crédito / Fiado (Cuenta por cobrar)</option>
                   </select>
                 </div>
+
+                {esEfectivo && (
+                  <div className="bizly-pos-cash-box">
+                    <div className="bizly-pos-cash-header">
+                      <label className="bizly-pos-label" htmlFor="bizly-monto-recibido">
+                        Paga con / Monto recibido ($)
+                      </label>
+                      <button
+                        type="button"
+                        className="bizly-pos-exact-btn"
+                        onClick={() => {
+                          setMontoRecibido(String(totalVenta));
+                          setErrorCobro('');
+                        }}
+                      >
+                        Exacto
+                      </button>
+                    </div>
+                    <input
+                      id="bizly-monto-recibido"
+                      type="number"
+                      min="0"
+                      step="100"
+                      className={`bizly-pos-cash-input ${montoInsuficiente ? 'is-short' : ''}`}
+                      placeholder={`Ej. ${totalVenta} (vacío = exacto)`}
+                      value={montoRecibido}
+                      onChange={(e) => {
+                        setMontoRecibido(e.target.value);
+                        setErrorCobro('');
+                      }}
+                    />
+                    {tieneMontoRecibido && (
+                      montoInsuficiente ? (
+                        <div className="bizly-pos-change-result is-short" role="alert">
+                          <span>Faltan:</span>
+                          <strong>$ {faltanteCalculado.toLocaleString()}</strong>
+                        </div>
+                      ) : (
+                        <div className="bizly-pos-change-result is-change" role="status">
+                          <span>Vueltas / Cambio:</span>
+                          <strong>$ {vueltasCalculadas.toLocaleString()}</strong>
+                        </div>
+                      )
+                    )}
+                  </div>
+                )}
 
                 {esCredito && (
                   <div className="bizly-pos-credit-box">
@@ -630,7 +704,7 @@ function Ventas() {
                   type="button"
                   onClick={procesarVenta}
                   className="btn-primary bizly-pos-checkout-btn"
-                  disabled={procesando}
+                  disabled={procesando || montoInsuficiente}
                 >
                   {procesando
                     ? 'Procesando venta...'
@@ -685,6 +759,16 @@ function Ventas() {
               <div style={{ textAlign: 'right', fontSize: '1.05em', fontWeight: 'bold', marginBottom: '20px' }}>
                 <p style={{ margin: '4px 0' }}>TOTAL: $ {facturaGenerada.total.toLocaleString()}</p>
                 <p style={{ fontSize: '0.82em', fontWeight: 'normal', margin: '4px 0' }}>Método: {facturaGenerada.metodo}</p>
+                {facturaGenerada.montoRecibido !== null && facturaGenerada.montoRecibido !== undefined && (
+                  <>
+                    <p style={{ fontSize: '0.85em', fontWeight: 'normal', margin: '4px 0' }}>
+                      Recibido: $ {Number(facturaGenerada.montoRecibido).toLocaleString()}
+                    </p>
+                    <p style={{ fontSize: '0.9em', color: '#15803d', margin: '4px 0' }}>
+                      Vueltas / Cambio: $ {Number(facturaGenerada.vueltas || 0).toLocaleString()}
+                    </p>
+                  </>
+                )}
                 {facturaGenerada.esCredito && (
                   <>
                     <p style={{ fontSize: '0.85em', fontWeight: 'normal', margin: '4px 0' }}>
