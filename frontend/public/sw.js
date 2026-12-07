@@ -1,8 +1,8 @@
 // frontend/public/sw.js
-// Service Worker ligero de Bizly — Estrategia Network-First para App Shell y assets estáticos.
-// NO intercepta peticiones mutadoras (POST/PUT/PATCH/DELETE) ni endpoints dinámicos de /api/.
+// Service Worker ligero de Bizly — Estrategia Network-First exclusivamente para App Shell y assets estáticos.
+// NUNCA intercepta peticiones mutadoras (POST/PUT/PATCH/DELETE/OPTIONS), llamadas a /api/ ni dominios externos (ej. onrender.com).
 
-const CACHE_NAME = 'bizly-shell-v1';
+const CACHE_NAME = 'bizly-shell-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -18,13 +18,22 @@ const DEV_BYPASS_PREFIXES = [
   '/node_modules',
 ];
 
+const STATIC_DESTINATIONS = new Set([
+  'document',
+  'style',
+  'script',
+  'image',
+  'font',
+  'manifest',
+]);
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
       .then((cache) => cache.addAll(APP_SHELL_ASSETS))
       .catch(() => {
-        // Ignorar si algún asset opcional aún no existe en modo desarrollo
+        // Ignorar si algún asset opcional aún no existe en desarrollo
       })
   );
   self.skipWaiting();
@@ -32,21 +41,23 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key.startsWith('bizly-shell-') && key !== CACHE_NAME)
-          .map((oldKey) => caches.delete(oldKey))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((oldKey) => caches.delete(oldKey))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // 1. Nunca interceptar métodos distintos de GET (POST, PUT, PATCH, DELETE, etc.)
+  // 1. Nunca interceptar métodos distintos de GET (POST, PUT, PATCH, DELETE, OPTIONS, HEAD, etc.)
   if (request.method !== 'GET') {
     return;
   }
@@ -58,26 +69,35 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Ignorar esquemas no HTTP(S) (ej. chrome-extension://) y orígenes externos (ej. API en :5000)
+  // 2. Ignorar esquemas no HTTP(S) y cualquier origen externo (ej. backend en onrender.com o localhost:5000)
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return;
   }
-  if (url.origin !== self.location.origin) {
+  if (
+    url.origin !== self.location.origin ||
+    url.hostname.endsWith('.onrender.com') ||
+    url.hostname === 'onrender.com'
+  ) {
     return;
   }
 
-  // 3. Nunca interceptar llamadas a /api/ ni internals de Vite HMR en desarrollo
+  // 3. Nunca interceptar rutas /api/ ni internals de Vite HMR
   if (
-    url.pathname.startsWith('/api/') ||
     url.pathname === '/api' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.includes('/api/') ||
     DEV_BYPASS_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
   ) {
     return;
   }
 
-  // 4. Estrategia Network-First: siempre prioriza la red y recurre a caché solo si falla la conexión
+  // 4. Solo interceptar navegaciones SPA o assets estáticos reales (nunca llamadas fetch/XHR de datos)
   const esNavegacion = request.mode === 'navigate';
+  if (!esNavegacion && !STATIC_DESTINATIONS.has(request.destination)) {
+    return;
+  }
 
+  // 5. Estrategia Network-First: siempre intenta la red primero y solo usa caché si falla la conexión
   event.respondWith(
     fetch(request)
       .then((networkResponse) => {

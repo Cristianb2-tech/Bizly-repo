@@ -79,6 +79,16 @@ async function ensureSchema() {
     await asegurarColumna(conn, dbName, 'ventas', 'monto_pagado', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00');
     await asegurarColumna(conn, dbName, 'ventas', 'saldo_pendiente', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00');
 
+    // 2B. Asegurar roles base (1 = Administrador, 2 = Vendedor) de forma idempotente
+    const existeRoles = await tablaExiste(conn, dbName, 'roles');
+    if (existeRoles) {
+      await conn.query(
+        `INSERT IGNORE INTO \`roles\` (\`id\`, \`nombre\`, \`descripcion\`) VALUES
+          (1, 'Administrador', 'Acceso completo al sistema Bizly'),
+          (2, 'Vendedor', 'Gestión de ventas, clientes y devoluciones')`
+      );
+    }
+
     // 3. Backfill seguro para usuarios previos con id_empresa IS NULL (ej. admin@gmail.com)
     const existeUsuarios = await tablaExiste(conn, dbName, 'usuarios');
     if (existeUsuarios) {

@@ -19,11 +19,14 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>,
 )
 
-// Registrar Service Worker ligero (estrategia Network-First, sin cachear /api/)
+// Registrar Service Worker ligero (estrategia Network-First, sin interceptar /api/ ni orígenes externos)
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((registration) => {
+        registration.update().catch(() => {});
+      })
       .catch((err) => {
         console.warn('No se pudo registrar el Service Worker:', err);
       });
